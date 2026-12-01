@@ -37,6 +37,7 @@ import org.locationtech.jts.geom.GeometryFactory;
 import org.locationtech.jts.geom.PrecisionModel;
 import org.locationtech.jts.io.ParseException;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.ResponseEntity;
@@ -101,8 +102,10 @@ public class PostGetSummaryController implements PostGetSummaryServiceInterface 
 
         // Init local variables
         Geometry jtsGeometry = null;
+        // In SECOM, page 0 requests only the pagination information, i.e. no items
+        final boolean paginationOnly = Integer.valueOf(0).equals(envelopeGetSummaryFilterObject.getPage());
         Pageable pageable = Optional.ofNullable(envelopeGetSummaryFilterObject.getPage())
-                .map(p -> PageRequest.of(p-1, Optional.ofNullable(envelopeGetSummaryFilterObject.getPageSize()).orElse(Integer.MAX_VALUE)))
+                .map(p -> p == 0 ? PageRequest.of(0, 1) : PageRequest.of(p-1, Optional.ofNullable(envelopeGetSummaryFilterObject.getPageSize()).orElse(Integer.MAX_VALUE)))
                 .map(Pageable.class::cast)
                 .orElse(Pageable.unpaged());
         LocalDateTime validFromLdt = Optional.ofNullable(envelopeGetSummaryFilterObject.getValidFrom())
@@ -133,11 +136,14 @@ public class PostGetSummaryController implements PostGetSummaryServiceInterface 
 
         // We only support S-100 Datasets here
         final List<SummaryObject> summaryObjectList = new ArrayList<>();
+        long totalItems = 0;
         if(reqContainerType == ContainerTypeEnum.S100_DataSet) {
             // We only support specifically S-125 Datasets
             if (reqDataProductType == SECOM_DataProductType.S125) {
-                this.datasetService.findAll(null, jtsGeometry, validFromLdt, validToLdt, Boolean.FALSE, pageable)
-                        .stream()
+                final Page<S125Dataset> result = this.datasetService.findAll(null, jtsGeometry, validFromLdt, validToLdt, Boolean.FALSE, pageable);
+                totalItems = result.getTotalElements();
+                result.stream()
+                        .filter(dataset -> !paginationOnly)
                         .map(dataset -> {
                             // Create and populate the summary object
                             SummaryObject summaryObject = new SummaryObject();
@@ -169,7 +175,7 @@ public class PostGetSummaryController implements PostGetSummaryServiceInterface 
         final GetSummaryResponseObject getSummaryResponseObject = new GetSummaryResponseObject();
         getSummaryResponseObject.setSummaryObject(summaryObjectList);
         getSummaryResponseObject.setPagination(new PaginationObject(
-                summaryObjectList.size(),
+                paginationOnly ? Math.toIntExact(totalItems) : summaryObjectList.size(),
                 Optional.ofNullable(envelopeGetSummaryFilterObject.getPageSize()).orElse(Integer.MAX_VALUE)));
 
         // And return the Get Summary Response Object
